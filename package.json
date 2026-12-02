@@ -1,0 +1,15 @@
+{
+  "name": "cek-sk-posyandu",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cek SK Posyandu — DPMPD Kabupaten Tangerang (PWA, tanpa server)",
+  "scripts": {
+    "test": "node tests/run.mjs"
+  },
+  "devDependencies": {
+    "docx": "^9.0.0",
+    "mammoth": "^1.8.0",
+    "tesseract.js": "^5.1.1"
+  }
+}

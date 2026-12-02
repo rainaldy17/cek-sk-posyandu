@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Cek SK Posyandu — DPMPD Kabupaten Tangerang</title>
+  <meta name="description" content="Cek scan SK Tim Pembina Posyandu dan SK Kepengurusan Posyandu sebelum dikirim ke PIC. Semua proses di perangkat Anda, tanpa server.">
+  <meta name="theme-color" content="#0d7a4f">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Cek SK">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="preload" href="vendor/fonts/plus-jakarta-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="updateBanner" class="banner" hidden>
+    <span>Versi baru tersedia</span>
+    <button type="button" id="btnReload" class="btn btn-small btn-yellow">Muat ulang</button>
+  </div>
+
+  <header class="top">
+    <div class="wrap top-in">
+      <img src="icons/icon-192.png" alt="" width="40" height="40" class="logo">
+      <div>
+        <h1>Cek SK Posyandu</h1>
+        <p class="sub">DPMPD Kabupaten Tangerang</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card intro">
+      <p>Cek scan SK Posyandu <b>sebelum dikirim ke PIC</b>. Aplikasi ini mencari kesalahan yang sering membuat SK ditolak.</p>
+      <p class="privacy"><span aria-hidden="true">🔒</span> <b>File SK tidak dikirim ke mana pun.</b> Semua proses (membaca PDF, OCR, dan pengecekan) berjalan di HP/laptop Anda sendiri. Tidak perlu login.</p>
+      <div id="installBox" class="install" hidden>
+        <button type="button" id="btnInstall" class="btn btn-outline" hidden>📲 Instal aplikasi</button>
+        <p id="iosHint" class="hint" hidden>Di iPhone: buka di <b>Safari</b> → ketuk tombol <b>Bagikan</b> (kotak dengan panah ke atas) → pilih <b>"Tambahkan ke Layar Utama"</b>.</p>
+      </div>
+    </section>
+
+    <form id="form" class="card" novalidate>
+      <fieldset class="step">
+        <legend><span class="num">1</span> Pilih jenis SK</legend>
+        <div class="choices">
+          <label class="choice">
+            <input type="radio" name="jenis" value="tp" required>
+            <span><b>SK Tim Pembina Posyandu</b><small>1 per desa/kelurahan</small></span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="jenis" value="pengurus" required>
+            <span><b>SK Kepengurusan Posyandu</b><small>1 per Posyandu</small></span>
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset class="step">
+        <legend><span class="num">2</span> Pilih wilayah</legend>
+        <label class="field">Kecamatan
+          <select id="kec" required><option value="">— Pilih kecamatan —</option></select>
+        </label>
+        <label class="field">Desa/Kelurahan
+          <select id="desa" required disabled><option value="">— Pilih kecamatan dulu —</option></select>
+        </label>
+      </fieldset>
+
+      <fieldset class="step" id="stepPosyandu" hidden>
+        <legend><span class="num">3</span> Nama Posyandu</legend>
+        <label class="field">Nama Posyandu (sesuai SIP)
+          <input id="posyandu" type="text" placeholder="contoh: Mawar 1" autocomplete="off" autocapitalize="words">
+        </label>
+      </fieldset>
+
+      <fieldset class="step">
+        <legend><span class="num" id="numUpload">3</span> Unggah SK</legend>
+        <p class="hint">PDF, Word (.docx), atau foto JPG/PNG per halaman. Maks. 8 file, maks. 20 MB per file.</p>
+        <div class="upload-btns">
+          <label class="btn btn-outline file-btn">📄 Pilih file
+            <input id="file" type="file" multiple accept=".pdf,.docx,.doc,image/jpeg,image/png,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword">
+          </label>
+          <label class="btn btn-outline file-btn" id="camBtn">📷 Foto dengan kamera
+            <input id="cam" type="file" accept="image/*" capture="environment">
+          </label>
+        </div>
+        <p class="hint" id="camHint">Foto satu per satu: ketuk "Foto dengan kamera" lagi untuk halaman berikutnya.</p>
+        <ul id="fileList" class="files"></ul>
+        <p id="fileMsg" class="msg-err" role="alert" hidden></p>
+      </fieldset>
+
+      <p id="formMsg" class="msg-err" role="alert" hidden></p>
+      <button type="submit" id="btnCek" class="btn btn-primary btn-big">Cek SK</button>
+    </form>
+
+    <section id="progress" class="card" hidden aria-live="polite">
+      <p id="progText" class="prog-text">Menyiapkan…</p>
+      <div class="bar"><div id="progBar"></div></div>
+      <p class="hint">Scan dibaca dengan OCR di perangkat ini. Bisa makan waktu 10–40 detik per halaman.</p>
+    </section>
+
+    <section id="hasil" hidden>
+      <div id="ringkasan" class="summary"></div>
+      <div id="sumber" class="card sources"></div>
+      <ul id="temuan" class="findings"></ul>
+      <details class="card debug">
+        <summary>Lihat teks yang terbaca</summary>
+        <pre id="teks"></pre>
+      </details>
+      <p class="note">⚠️ Pengecekan otomatis bisa keliru kalau scan buram. Tanda tangan dan cap tidak bisa dicek otomatis.</p>
+      <div class="actions">
+        <button type="button" id="btnWA" class="btn btn-wa btn-big">Bagikan hasil ke WhatsApp</button>
+        <button type="button" id="btnLagi" class="btn btn-outline btn-big">Cek SK lain</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap">
+      <p>Belum punya SK? Buat dengan <a href="https://s.id/AZAC7" target="_blank" rel="noopener">Generator SK Posyandu</a>.</p>
+      <p class="small">Cek SK Posyandu · DPMPD Kabupaten Tangerang · Berjalan tanpa server, bisa dipakai offline.</p>
+    </div>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

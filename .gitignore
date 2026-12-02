@@ -1,0 +1,7 @@
+node_modules/
+_site/
+tests/screenshots/
+samples/*.pdf
+samples/*.jpg
+samples/*.png
+.DS_Store
