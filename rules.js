@@ -136,6 +136,82 @@ function ambilBaris(lines) {
   return rows;
 }
 
+const rapiNama = s => String(s).toUpperCase().replace(/\s+/g, ' ').trim();
+
+/** Semua nama Posyandu yang tertulis di teks (urut kemunculan, boleh dobel). */
+function namaPosyanduDiTeks(flatC) {
+  const STOP = 'DI|DESA|KELURAHAN|DENGAN|TAHUN|SEBAGAI|UNTUK|SESUAI|BERDASARKAN|MENIMBANG|MENGINGAT|MEMPERHATIKAN|MEMUTUSKAN|MENETAPKAN|KEPALA|LURAH|KECAMATAN|KABUPATEN|YANG|PADA|ADALAH|NOMOR|PERIODE|MASA|BIDANG|KADER|KETUA|SEKRETARIS|BENDAHARA|ANGGOTA|RT|RW|DAN|NO|NAMA|SUSUNAN|JABATAN';
+  const re = new RegExp("(?:POS PELAYANAN TERPADU|POSYANDU)\\s+(?:\\(POSYANDU\\)\\s+)?(?:6\\s?SPM\\s+)?([A-Z0-9' -]{2,40}?)(?=\\s*[,.;:()\"]|\\s+(?:" + STOP + ")\\b|$)", 'g');
+  const out = [];
+  for (const m of flatC.matchAll(re)) {
+    const n = m[1].trim().split(/\s+(?:MENIMBANG|MENGINGAT|TAHUN|DI)\b/)[0].trim().replace(/[-' ]+$/, '');
+    // nama Posyandu pendek (mis. "MAWAR 1"); tangkapan > 4 kata biasanya potongan kalimat
+    if (!n || n.length < 2 || KATA_UMUM_POSYANDU.test(n) || /^\d+$/.test(n) || n.split(' ').length > 4) continue;
+    out.push(rapiNama(n));
+  }
+  return out;
+}
+
+const judulCase = s => s.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
+
+/**
+ * Deteksi otomatis dari isi SK: jenis SK, kecamatan, desa/kelurahan, nama Posyandu.
+ * hint (opsional): {kec, desa} pilihan terakhir pengguna, dipakai hanya sebagai penentu kalau seri.
+ * Hasil: {jenis:'tp'|'pengurus'|null, kec, desa, kel, posyandu} (null kalau tidak terbaca)
+ */
+export function deteksi(raw, wilayah, hint) {
+  const flatAll = normalisasiTeks(raw).toUpperCase().replace(/\s+/g, ' ');
+  // abaikan klausa pencabutan (bisa menyebut SK jenis lain)
+  let flat = flatAll;
+  for (const c of cariCabut(flatAll).reverse()) flat = flat.slice(0, c.start) + ' ' + flat.slice(c.end);
+  const hasil = { jenis: null, kec: null, desa: null, kel: false, posyandu: null };
+
+  // Jenis: dari judul (setelah TENTANG pertama), kalau tidak jelas dari jumlah kemunculan
+  const ti = flat.search(/\bTENTANG\b/);
+  const judul = ti >= 0 ? flat.slice(ti, ti + 200) : '';
+  const reTP = /TIM PEMBINA|\bTP\s+POSYANDU/, reP = /KEPENGURUSAN|PENGURUS POS/;
+  if (reTP.test(judul) && !reP.test(judul)) hasil.jenis = 'tp';
+  else if (reP.test(judul) && !reTP.test(judul)) hasil.jenis = 'pengurus';
+  else {
+    const nTP = (flat.match(/TIM PEMBINA POS(YANDU| PELAYANAN TERPADU)/g) || []).length;
+    const nP = (flat.match(/KEPENGURUSAN POS(YANDU| PELAYANAN TERPADU)/g) || []).length;
+    if (nTP > nP) hasil.jenis = 'tp'; else if (nP > nTP) hasil.jenis = 'pengurus';
+  }
+
+  // Desa/kelurahan: skor tiap nama di wilayah.json
+  const semua = [];
+  for (const [kec, list] of Object.entries(wilayah || {})) for (const [nama, tipe] of list) semua.push({ kec, nama, kel: tipe === 'kel', N: nama.toUpperCase() });
+  const pola = N => N.split(' ').map(esc).join('\\s*');
+  const lanjutan = N => [...new Set(semua.filter(o => o.N.startsWith(N + ' ')).map(o => o.N.slice(N.length + 1).split(' ')[0]))];
+  const kepalaDesa = /KEPUTUSAN KEPALA DESA/.test(flat), kepalaLurah = /KEPUTUSAN LURAH/.test(flat);
+  let best = null;
+  for (const o of semua) {
+    const lj = lanjutan(o.N);
+    const tail = (lj.length ? '(?!\\s+(?:' + lj.map(esc).join('|') + ')\\b)' : '') + '\\b';
+    const nKep = (flat.match(new RegExp('KEPUTUSAN\\s+(?:KEPALA\\s+DESA|LURAH)\\s+' + pola(o.N) + tail, 'g')) || []).length;
+    const nSebut = (flat.match(new RegExp('\\b(?:DESA|KELURAHAN|LURAH)\\s+' + pola(o.N) + tail, 'g')) || []).length;
+    if (!nKep && !nSebut) continue;
+    let skor = nKep * 5 + nSebut;
+    if (new RegExp('KECAMATAN\\s+' + pola(o.kec.toUpperCase()) + '\\b').test(flat)) skor += 4;
+    if ((o.kel && kepalaLurah) || (!o.kel && kepalaDesa)) skor += 3;
+    if (hint && hint.kec === o.kec && hint.desa === o.nama) skor += 0.5;
+    if (!best || skor > best.skor) best = { ...o, skor };
+  }
+  if (best) { hasil.kec = best.kec; hasil.desa = best.nama; hasil.kel = best.kel; }
+
+  // Nama Posyandu (SK Kepengurusan): utamakan yang di judul, kalau tidak ada pakai yang paling sering
+  if (hasil.jenis !== 'tp') {
+    const all = namaPosyanduDiTeks(flat);
+    const dariJudul = namaPosyanduDiTeks(judul)[0];
+    const hit = {};
+    all.forEach(n => { hit[n] = (hit[n] || 0) + 1; });
+    const terbanyak = Object.entries(hit).sort((a, b) => b[1] - a[1])[0];
+    const n = dariJudul || (terbanyak && terbanyak[0]);
+    if (n) hasil.posyandu = judulCase(n);
+  }
+  return hasil;
+}
+
 export function cekSK(raw, opt) {
   opt = opt || {};
   const R = [];
@@ -366,17 +442,8 @@ export function cekSK(raw, opt) {
 
   // 13. Nama Posyandu konsisten
   if (!tp && opt.posyandu) {
-    const rapi = s => String(s).toUpperCase().replace(/\s+/g, ' ').trim();
-    const P = rapi(opt.posyandu);
-    const STOP = 'DI|DESA|KELURAHAN|DENGAN|TAHUN|SEBAGAI|UNTUK|SESUAI|BERDASARKAN|MENIMBANG|MENGINGAT|MEMPERHATIKAN|MEMUTUSKAN|MENETAPKAN|KEPALA|LURAH|KECAMATAN|KABUPATEN|YANG|PADA|ADALAH|NOMOR|PERIODE|MASA|BIDANG|KADER|KETUA|SEKRETARIS|BENDAHARA|ANGGOTA|RT|RW|DAN|NO|NAMA|SUSUNAN|JABATAN';
-    const re = new RegExp("(?:POS PELAYANAN TERPADU|POSYANDU)\\s+(?:\\(POSYANDU\\)\\s+)?(?:6\\s?SPM\\s+)?([A-Z0-9' -]{2,40}?)(?=\\s*[,.;:()\"]|\\s+(?:" + STOP + ")\\b|$)", 'g');
-    const seen = new Set();
-    for (const m of flatC.matchAll(re)) {
-      let n = m[1].trim().split(/\s+(?:MENIMBANG|MENGINGAT|TAHUN|DI)\b/)[0].trim().replace(/[-' ]+$/, '');
-      // nama Posyandu pendek (mis. "MAWAR 1"); tangkapan > 4 kata biasanya potongan kalimat
-      if (!n || n.length < 2 || KATA_UMUM_POSYANDU.test(n) || /^\d+$/.test(n) || n.split(' ').length > 4) continue;
-      seen.add(rapi(n));
-    }
+    const P = rapiNama(opt.posyandu);
+    const seen = new Set(namaPosyanduDiTeks(flatC));
     // toleran salah baca OCR pada angka: "MAWAR I" / "MAWAR l" = "MAWAR 1", "MELATI 1O" = "MELATI 10"
     const kunci = n => n.split(' ').map(t => /^[IL|!]$/.test(t) ? '1' : (/\d/.test(t) && /^[0-9OIL|!]+$/.test(t)) ? t.replace(/[IL|!]/g, '1').replace(/O/g, '0') : t).join(' ');
     const K = kunci(P);
@@ -402,4 +469,4 @@ export function cekSK(raw, opt) {
   return R;
 }
 
-export default { cekSK, normNomor, normNama, normalisasiTeks, cocokBulan };
+export default { cekSK, deteksi, normNomor, normNama, normalisasiTeks, cocokBulan };

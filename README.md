@@ -12,20 +12,22 @@ Alamat aplikasi: **https://&lt;username&gt;.github.io/cek-sk-posyandu/**
 
 - **File SK tidak dikirim ke mana pun.** Membaca PDF/Word, OCR scan, dan pengecekan aturan semuanya berjalan di HP/laptop pengguna.
 - Tidak ada server, tidak ada login, tidak ada analytics.
-- Yang disimpan di perangkat hanya **pilihan kecamatan/desa terakhir** (localStorage) dan **cache aplikasi** (supaya bisa offline). File SK tidak disimpan.
+- Yang disimpan di perangkat hanya **kecamatan/desa terakhir** (localStorage, dipakai sebagai petunjuk deteksi) dan **cache aplikasi** (supaya bisa offline). File SK tidak disimpan.
 
 ## Cara pakai
 
 1. Buka aplikasinya.
-2. Pilih **jenis SK**: Tim Pembina (1 per desa/kelurahan) atau Kepengurusan (1 per Posyandu).
-3. Pilih **Kecamatan** lalu **Desa/Kelurahan**.
-4. Untuk SK Kepengurusan, isi **Nama Posyandu** persis seperti di SIP (contoh: `Mawar 1`).
-5. **Unggah SK**: PDF, Word (.docx), atau foto JPG/PNG per halaman (maks. 8 file, maks. 20 MB per file).
+2. **Unggah SK**: PDF, Word (.docx), atau foto JPG/PNG per halaman (maks. 8 file, maks. 20 MB per file).
    Di HP bisa langsung **Foto dengan kamera**; ketuk lagi untuk halaman berikutnya.
    File Word lama (.doc) harus disimpan ulang sebagai .docx atau PDF.
-6. Ketuk **Cek SK** dan tunggu. Scan dibaca dengan OCR, sekitar 10–40 detik per halaman.
-7. Baca hasilnya. Perbaiki poin merah dan kuning, lalu cek ulang.
-8. Ketuk **Bagikan hasil ke WhatsApp** kalau perlu mengirim ringkasan ke PIC/rekan.
+3. Ketuk **Cek SK** dan tunggu. Scan dibaca dengan OCR, sekitar 10–40 detik per halaman.
+   **Tidak perlu memilih apa-apa.** Jenis SK, kecamatan, desa/kelurahan, dan nama Posyandu dibaca otomatis dari isi SK (judul dan kepala SK).
+4. Di hasil, lihat kotak **"Terbaca otomatis dari SK — benar?"**. Kalau ada yang salah, ketuk **Ubah**, betulkan, lalu **Cek SK** lagi. File tidak dibaca ulang, jadi hasilnya langsung keluar.
+   Kalau desa atau jenis SK tidak terbaca (misalnya scan buram), aplikasi meminta Anda memilihnya.
+5. Baca hasilnya. Perbaiki poin merah dan kuning, lalu cek ulang.
+6. Ketuk **Bagikan hasil ke WhatsApp** kalau perlu mengirim ringkasan ke PIC/rekan.
+
+Catatan: nama Posyandu otomatis diambil dari judul SK. Pastikan nama itu sama dengan nama di SIP (kalau beda, ketuk **Ubah** dan isi nama sesuai SIP).
 
 > Pengecekan otomatis bisa keliru kalau scan buram. Tanda tangan dan cap tidak bisa dicek otomatis.
 
@@ -51,10 +53,10 @@ Semua aturan ada di satu file: **`rules.js`** (fungsi `cekSK(teks, opt)`).
    npm install
    node tests/run.mjs
    ```
-3. Naikkan versi cache di **`sw.js`** (baris `const VERSION = 'v1.0.0'`, misalnya jadi `'v1.0.1'`) supaya HP pengguna mendapat versi baru.
+3. Naikkan versi cache di **`sw.js`** (baris `const VERSION = 'v1.1.0'`, misalnya jadi `'v1.1.1'`) supaya HP pengguna mendapat versi baru.
 4. Commit dan push ke `main`. GitHub Actions otomatis menjalankan tes lalu men-deploy ke GitHub Pages (±1–2 menit).
 
-Daftar desa/kelurahan ada di `wilayah.json` (format `{kecamatan: [[nama, "desa"|"kel"], ...]}`).
+Deteksi otomatis ada di fungsi `deteksi()` di `rules.js`. Daftar desa/kelurahan ada di `wilayah.json` (format `{kecamatan: [[nama, "desa"|"kel"], ...]}`).
 
 ## Yang dicek
 

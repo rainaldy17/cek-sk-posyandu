@@ -1,4 +1,4 @@
-import { cekSK } from './rules.js';
+import { cekSK, deteksi } from './rules.js';
 import { bacaSemua, jenisFile } from './reader.js';
 
 const $ = s => document.querySelector(s);
@@ -7,19 +7,21 @@ const MAX_MB = 20;
 const KEY = 'ceksk.wilayah';
 
 const el = {
-  form: $('#form'), kec: $('#kec'), desa: $('#desa'), posyandu: $('#posyandu'), stepPos: $('#stepPosyandu'),
-  numUpload: $('#numUpload'), file: $('#file'), cam: $('#cam'), camBtn: $('#camBtn'), camHint: $('#camHint'),
-  list: $('#fileList'), fileMsg: $('#fileMsg'), formMsg: $('#formMsg'), btnCek: $('#btnCek'),
+  form: $('#form'), kec: $('#kec'), desa: $('#desa'), posyandu: $('#posyandu'), dataSK: $('#dataSK'),
+  file: $('#file'), cam: $('#cam'), camBtn: $('#camBtn'), camHint: $('#camHint'), btnAuto: $('#btnAuto'),
+  list: $('#fileList'), fileMsg: $('#fileMsg'), formMsg: $('#formMsg'), autoMsg: $('#autoMsg'), btnCek: $('#btnCek'),
   progress: $('#progress'), progText: $('#progText'), progBar: $('#progBar'),
-  hasil: $('#hasil'), ringkasan: $('#ringkasan'), sumber: $('#sumber'), temuan: $('#temuan'), teks: $('#teks'),
+  hasil: $('#hasil'), ringkasan: $('#ringkasan'), terdeteksi: $('#terdeteksi'), sumber: $('#sumber'), temuan: $('#temuan'), teks: $('#teks'),
   btnWA: $('#btnWA'), btnLagi: $('#btnLagi'),
 };
 
 let wilayah = {};
 let files = [];
+let versiFile = 0;      // naik setiap daftar file berubah
+let bacaan = null;      // {versi, baca}: teks yang sudah dibaca (hanya di memori, tidak disimpan)
 let terakhir = null;
 
-// ---------- Penyimpanan pilihan wilayah (hanya ini yang disimpan) ----------
+// ---------- Penyimpanan wilayah terakhir (hanya ini yang disimpan; dipakai sebagai petunjuk deteksi) ----------
 const simpan = v => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* abaikan */ } };
 const muat = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } };
 
@@ -29,7 +31,7 @@ function isiDesa(kec, pilih) {
   el.desa.innerHTML = '';
   const list = wilayah[kec] || [];
   el.desa.disabled = !list.length;
-  el.desa.append(new Option(list.length ? '— Pilih desa/kelurahan —' : '— Pilih kecamatan dulu —', ''));
+  el.desa.append(new Option(list.length ? '— Pilih desa/kelurahan —' : 'Otomatis (dari isi SK)', ''));
   for (const d of list) el.desa.append(new Option(labelDesa(d), d[0]));
   if (pilih && list.some(d => d[0] === pilih)) el.desa.value = pilih;
 }
@@ -43,19 +45,16 @@ async function init() {
     return;
   }
   for (const k of Object.keys(wilayah).sort((a, b) => a.localeCompare(b, 'id'))) el.kec.append(new Option(k, k));
-  const s = muat();
-  if (s && wilayah[s.kec]) { el.kec.value = s.kec; isiDesa(s.kec, s.desa); }
 }
 
-el.kec.addEventListener('change', () => { isiDesa(el.kec.value); simpan({ kec: el.kec.value, desa: '' }); });
-el.desa.addEventListener('change', () => simpan({ kec: el.kec.value, desa: el.desa.value }));
+el.kec.addEventListener('change', () => isiDesa(el.kec.value));
 
-el.form.addEventListener('change', e => {
-  if (e.target.name !== 'jenis') return;
-  const p = e.target.value === 'pengurus';
-  el.stepPos.hidden = !p;
-  el.numUpload.textContent = p ? '4' : '3';
-});
+function setOtomatis() {
+  el.form.querySelector('input[name=jenis][value=""]').checked = true;
+  el.kec.value = ''; isiDesa('');
+  el.posyandu.value = '';
+}
+el.btnAuto.addEventListener('click', setOtomatis);
 
 // Tombol kamera hanya relevan di HP/tablet
 const sentuh = matchMedia('(pointer: coarse)').matches;
@@ -82,6 +81,7 @@ function tambah(list) {
 }
 
 function tampilFile() {
+  versiFile++;
   el.list.innerHTML = '';
   files.forEach((f, i) => {
     const li = document.createElement('li');
@@ -109,29 +109,60 @@ el.cam.addEventListener('change', () => {
 // ---------- Cek ----------
 function setProgress(t, p) { el.progText.textContent = t; el.progBar.style.width = Math.round(Math.max(0, Math.min(1, p)) * 100) + '%'; }
 
+function pesanAuto(t) { el.autoMsg.textContent = t || ''; el.autoMsg.hidden = !t; }
+
 el.form.addEventListener('submit', async e => {
   e.preventDefault();
-  const jenis = (el.form.querySelector('input[name=jenis]:checked') || {}).value;
-  const kurang = [];
-  if (!jenis) kurang.push('jenis SK');
-  if (!el.kec.value) kurang.push('kecamatan');
-  if (!el.desa.value) kurang.push('desa/kelurahan');
-  if (jenis === 'pengurus' && !el.posyandu.value.trim()) kurang.push('nama Posyandu');
-  if (!files.length) kurang.push('file SK');
-  if (kurang.length) { el.formMsg.textContent = 'Lengkapi dulu: ' + kurang.join(', ') + '.'; el.formMsg.hidden = false; return; }
+  if (!files.length) { el.formMsg.textContent = 'Unggah dulu file SK (PDF, Word, atau foto).'; el.formMsg.hidden = false; return; }
   el.formMsg.hidden = true;
+  pesanAuto('');
 
-  const d = (wilayah[el.kec.value] || []).find(x => x[0] === el.desa.value);
-  const opt = { jenis, kec: el.kec.value, desa: d[0], kel: d[1] === 'kel', posyandu: jenis === 'pengurus' ? el.posyandu.value.trim() : '', wilayah };
+  // Pilihan manual (kosong = otomatis)
+  const manual = {
+    jenis: (el.form.querySelector('input[name=jenis]:checked') || {}).value || '',
+    kec: el.kec.value, desa: el.desa.value, posyandu: el.posyandu.value.trim(),
+  };
 
   el.btnCek.disabled = true;
   el.form.hidden = true;
   el.progress.hidden = false;
   setProgress('Menyiapkan…', 0);
   try {
-    const baca = await bacaSemua(files, setProgress);
+    // Baca file hanya sekali; kalau hanya data SK yang diubah, pakai teks yang sudah dibaca
+    if (!bacaan || bacaan.versi !== versiFile) bacaan = { versi: versiFile, baca: await bacaSemua(files, setProgress) };
+    const baca = bacaan.baca;
+
+    const auto = deteksi(baca.teks, wilayah, muat());
+    const jenis = manual.jenis || auto.jenis;
+    let kec = manual.kec, desa = manual.desa;
+    if (!(kec && desa)) {
+      // kecamatan dipilih manual tapi desa belum: pakai deteksi kalau cocok dengan kecamatan itu
+      if (!kec || auto.kec === kec) { kec = auto.kec; desa = auto.desa; } else desa = null;
+    }
+    const d = kec && desa ? (wilayah[kec] || []).find(x => x[0] === desa) : null;
+
+    const kurang = [];
+    if (!jenis) kurang.push('jenis SK');
+    if (!d) kurang.push('desa/kelurahan');
+    if (kurang.length) {
+      el.form.hidden = false;
+      el.dataSK.open = true;
+      pesanAuto('Belum bisa membaca ' + kurang.join(' dan ') + ' dari SK (mungkin scan buram atau judul/kepala SK keliru). Pilih di bagian "Jenis SK, desa & Posyandu" di bawah, lalu ketuk Cek SK lagi. File tidak perlu dibaca ulang.');
+      el.dataSK.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
+    const posyandu = jenis === 'pengurus' ? (manual.posyandu || auto.posyandu || '') : '';
+    const opt = { jenis, kec, desa: d[0], kel: d[1] === 'kel', posyandu, wilayah };
     const R = cekSK(baca.teks, opt);
-    terakhir = { opt, R, baca };
+    if (jenis === 'pengurus' && !posyandu) R.push({ lvl: 'warn', judul: 'Nama Posyandu tidak terbaca otomatis', ket: 'Pastikan judul SK memuat "Kepengurusan Pos Pelayanan Terpadu [nama] …". Bisa juga diisi manual lewat tombol "Ubah" di atas.' });
+    simpan({ kec: opt.kec, desa: opt.desa });
+    const sumberData = {
+      jenis: manual.jenis ? 'manual' : 'otomatis',
+      wilayah: manual.kec && manual.desa ? 'manual' : 'otomatis',
+      posyandu: manual.posyandu ? 'manual' : 'otomatis',
+    };
+    terakhir = { opt, R, baca, sumberData };
     tampilHasil(terakhir);
   } catch (err) {
     console.error(err);
@@ -159,10 +190,17 @@ function status(R) {
 function tampilHasil({ opt, R, baca }) {
   const s = status(R);
   el.ringkasan.className = 'summary ' + s.cls;
-  el.ringkasan.innerHTML = '<h2><span aria-hidden="true">' + IKON[s.cls] + '</span><span></span></h2><p class="k"></p><p class="meta"></p>';
+  el.ringkasan.innerHTML = '<h2><span aria-hidden="true">' + IKON[s.cls] + '</span><span></span></h2><p class="k"></p>';
   el.ringkasan.querySelector('h2 span:last-child').textContent = s.judul;
   el.ringkasan.querySelector('.k').textContent = s.ket;
-  el.ringkasan.querySelector('.meta').textContent = namaJenis(opt.jenis) + ' · ' + namaWil(opt) + (opt.posyandu ? ' · Posyandu ' + opt.posyandu : '');
+
+  // Data SK yang dipakai (otomatis / manual) + tombol Ubah
+  const sd = terakhir.sumberData;
+  const semuaOto = sd.jenis === 'otomatis' && sd.wilayah === 'otomatis' && (opt.jenis !== 'pengurus' || sd.posyandu === 'otomatis');
+  el.terdeteksi.innerHTML = '<p class="lbl"></p><p class="val"></p><button type="button" class="btn btn-small btn-outline" id="btnUbah">Ubah</button>';
+  el.terdeteksi.querySelector('.lbl').textContent = semuaOto ? '🔎 Terbaca otomatis dari SK — benar?' : 'Data SK yang dipakai';
+  el.terdeteksi.querySelector('.val').textContent = namaJenis(opt.jenis) + ' · ' + namaWil(opt) + (opt.jenis === 'pengurus' ? ' · Posyandu ' + (opt.posyandu || '(tidak terbaca)') : '');
+  el.terdeteksi.querySelector('#btnUbah').addEventListener('click', ubahData);
 
   el.sumber.innerHTML = '';
   for (const x of baca.sumber) {
@@ -210,9 +248,22 @@ el.btnWA.addEventListener('click', () => {
   window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank', 'noopener');
 });
 
+function ubahData() {
+  const o = terakhir.opt;
+  el.form.querySelector('input[name=jenis][value="' + o.jenis + '"]').checked = true;
+  el.kec.value = o.kec; isiDesa(o.kec, o.desa);
+  el.posyandu.value = o.posyandu || '';
+  el.hasil.hidden = true;
+  el.form.hidden = false;
+  el.dataSK.open = true;
+  pesanAuto('Ubah data yang salah, lalu ketuk Cek SK. File tidak perlu dibaca ulang.');
+  el.dataSK.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 el.btnLagi.addEventListener('click', () => {
-  files = []; terakhir = null; tampilFile(); pesanFile('');
-  el.posyandu.value = '';
+  files = []; terakhir = null; bacaan = null; tampilFile(); pesanFile(''); pesanAuto('');
+  setOtomatis();
+  el.dataSK.open = false;
   el.hasil.hidden = true;
   el.teks.textContent = '';
   el.form.hidden = false;

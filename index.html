@@ -44,38 +44,7 @@
 
     <form id="form" class="card" novalidate>
       <fieldset class="step">
-        <legend><span class="num">1</span> Pilih jenis SK</legend>
-        <div class="choices">
-          <label class="choice">
-            <input type="radio" name="jenis" value="tp" required>
-            <span><b>SK Tim Pembina Posyandu</b><small>1 per desa/kelurahan</small></span>
-          </label>
-          <label class="choice">
-            <input type="radio" name="jenis" value="pengurus" required>
-            <span><b>SK Kepengurusan Posyandu</b><small>1 per Posyandu</small></span>
-          </label>
-        </div>
-      </fieldset>
-
-      <fieldset class="step">
-        <legend><span class="num">2</span> Pilih wilayah</legend>
-        <label class="field">Kecamatan
-          <select id="kec" required><option value="">— Pilih kecamatan —</option></select>
-        </label>
-        <label class="field">Desa/Kelurahan
-          <select id="desa" required disabled><option value="">— Pilih kecamatan dulu —</option></select>
-        </label>
-      </fieldset>
-
-      <fieldset class="step" id="stepPosyandu" hidden>
-        <legend><span class="num">3</span> Nama Posyandu</legend>
-        <label class="field">Nama Posyandu (sesuai SIP)
-          <input id="posyandu" type="text" placeholder="contoh: Mawar 1" autocomplete="off" autocapitalize="words">
-        </label>
-      </fieldset>
-
-      <fieldset class="step">
-        <legend><span class="num" id="numUpload">3</span> Unggah SK</legend>
+        <legend><span class="num">1</span> Unggah SK</legend>
         <p class="hint">PDF, Word (.docx), atau foto JPG/PNG per halaman. Maks. 8 file, maks. 20 MB per file.</p>
         <div class="upload-btns">
           <label class="btn btn-outline file-btn">📄 Pilih file
@@ -90,6 +59,42 @@
         <p id="fileMsg" class="msg-err" role="alert" hidden></p>
       </fieldset>
 
+      <p id="autoMsg" class="msg-warn" role="alert" hidden></p>
+
+      <details class="step data-sk" id="dataSK">
+        <summary>
+          <span class="num">2</span>
+          <span><b>Jenis SK, desa &amp; Posyandu</b><small>Otomatis dibaca dari isi SK. Buka hanya kalau perlu diubah.</small></span>
+        </summary>
+        <div class="data-sk-in">
+          <p class="field-label">Jenis SK</p>
+          <div class="choices choices-3">
+            <label class="choice">
+              <input type="radio" name="jenis" value="" checked>
+              <span><b>Otomatis</b><small>dari judul SK</small></span>
+            </label>
+            <label class="choice">
+              <input type="radio" name="jenis" value="tp">
+              <span><b>SK Tim Pembina</b><small>1 per desa/kelurahan</small></span>
+            </label>
+            <label class="choice">
+              <input type="radio" name="jenis" value="pengurus">
+              <span><b>SK Kepengurusan</b><small>1 per Posyandu</small></span>
+            </label>
+          </div>
+          <label class="field">Kecamatan
+            <select id="kec"><option value="">Otomatis (dari isi SK)</option></select>
+          </label>
+          <label class="field">Desa/Kelurahan
+            <select id="desa" disabled><option value="">Otomatis (dari isi SK)</option></select>
+          </label>
+          <label class="field" id="fieldPosyandu">Nama Posyandu <span class="opt">(khusus SK Kepengurusan)</span>
+            <input id="posyandu" type="text" placeholder="Otomatis dari judul SK" autocomplete="off" autocapitalize="words">
+          </label>
+          <button type="button" id="btnAuto" class="btn btn-small btn-outline">Kembalikan ke otomatis</button>
+        </div>
+      </details>
+
       <p id="formMsg" class="msg-err" role="alert" hidden></p>
       <button type="submit" id="btnCek" class="btn btn-primary btn-big">Cek SK</button>
     </form>
@@ -102,6 +107,7 @@
 
     <section id="hasil" hidden>
       <div id="ringkasan" class="summary"></div>
+      <div id="terdeteksi" class="card detected"></div>
       <div id="sumber" class="card sources"></div>
       <ul id="temuan" class="findings"></ul>
       <details class="card debug">

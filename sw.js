@@ -1,6 +1,6 @@
 // Service worker Cek SK Posyandu.
 // NAIKKAN VERSION setiap rilis supaya pengguna mendapat banner "Versi baru tersedia".
-const VERSION = 'v1.0.0';
+const VERSION = 'v1.1.0';
 const CACHE = 'ceksk-' + VERSION;
 
 // Aset inti: di-cache saat instal supaya aplikasi langsung bisa offline.

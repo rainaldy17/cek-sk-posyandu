@@ -56,10 +56,7 @@ const skenario = [
     await page.waitForSelector('#kec option:nth-child(2)', { state: 'attached' });
     if (s.nama === 'hp-foto-scan') await page.screenshot({ path: path.join(OUT, 'hp-awal.png'), fullPage: true });
     if (s.nama === 'laptop-pdf-scan') await page.screenshot({ path: path.join(OUT, 'laptop-awal.png'), fullPage: true });
-    await page.check('input[value=pengurus]');
-    await page.selectOption('#kec', 'Cisoka');
-    await page.selectOption('#desa', 'Carenang');
-    await page.fill('#posyandu', 'Mawar 1');
+    // Alur otomatis: TIDAK memilih jenis/kecamatan/desa/posyandu, cukup unggah file
 
     if (s.tolak) {
       // file tidak didukung & .doc harus ditolak dengan pesan
@@ -78,6 +75,8 @@ const skenario = [
       console.log(`  status: ${status} (${((Date.now() - t0) / 1000).toFixed(1)} dtk)`);
       temuan.filter(t => /^(err|warn)/.test(t)).forEach(t => console.log('    ' + t));
       cek(status.includes(s.harap), 'status "' + s.harap + '"');
+      const det = (await page.textContent('#terdeteksi')).replace(/\s+/g, ' ');
+      cek(/SK Kepengurusan Posyandu · Desa Carenang, Kec\. Cisoka · Posyandu Mawar 1/.test(det), 'terdeteksi otomatis: ' + det.trim().slice(0, 110));
       cek(s.cara.test(sumber), 'sumber teks: ' + sumber.replace(/\s+/g, ' ').trim().slice(0, 110));
       if (/Word|teks PDF/.test(sumber)) cek(/Ini file draf/.test(sumber), 'info file draf tampil');
       // tombol WhatsApp membuka wa.me dengan teks ringkas (window.open distub agar tidak membuka situs luar saat tes)
@@ -86,6 +85,19 @@ const skenario = [
       const wa = await page.evaluate(() => window.__wa);
       cek(!!wa && wa.startsWith('https://wa.me/?text=') && decodeURIComponent(wa).includes('Hasil Cek SK Posyandu') && decodeURIComponent(wa).includes('Carenang'), 'tombol WhatsApp → wa.me dengan ringkasan');
       await page.screenshot({ path: path.join(OUT, s.nama + '.png'), fullPage: true });
+      if (s.nama === 'laptop-pdf-scan') {
+        // Ubah data: ganti nama Posyandu → cek ulang tanpa membaca file lagi (instan)
+        await page.click('#btnUbah');
+        cek(await page.$eval('#posyandu', e => e.value) === 'Mawar 1', 'form Ubah terisi hasil deteksi');
+        await page.fill('#posyandu', 'Mawar 2');
+        const t1 = Date.now();
+        await page.click('#btnCek');
+        await page.waitForSelector('#hasil:not([hidden])');
+        const dt = Date.now() - t1;
+        const t = await page.textContent('#temuan');
+        cek(/Nama Posyandu "Mawar 2" tidak ditemukan/.test(t) && dt < 3000, 'cek ulang setelah Ubah tanpa OCR ulang (' + dt + ' ms)');
+        await page.screenshot({ path: path.join(OUT, 'laptop-ubah.png'), fullPage: false });
+      }
     }
 
     if (s.nama === 'hp-word') {
@@ -97,7 +109,9 @@ const skenario = [
       await page.reload();
       const ok = await page.waitForSelector('#kec option:nth-child(2)', { state: 'attached', timeout: 10000 }).then(() => true).catch(() => false);
       cek(ok, 'bisa dibuka saat offline');
-      cek(await page.$eval('#kec', e => e.value) === 'Cisoka' && await page.$eval('#desa', e => e.value) === 'Carenang', 'pilihan kecamatan/desa terakhir diingat');
+      const sv = await page.evaluate(() => localStorage.getItem('ceksk.wilayah'));
+      cek(/Cisoka/.test(sv) && /Carenang/.test(sv), 'wilayah terakhir diingat (petunjuk deteksi): ' + sv);
+      cek(await page.$eval('#kec', e => e.value) === '', 'isian tetap "Otomatis" saat dibuka lagi');
       await ctx.setOffline(false);
     }
     cek(errs.length === 0, 'tidak ada error di console' + (errs.length ? ': ' + errs.join(' | ') : ''));

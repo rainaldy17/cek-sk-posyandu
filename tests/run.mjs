@@ -1,7 +1,7 @@
 // Tes aturan cek SK. Jalankan: node tests/run.mjs
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { cekSK, normNomor } from '../rules.js';
+import { cekSK, normNomor, deteksi } from '../rules.js';
 
 const require = createRequire(import.meta.url);
 const dir = new URL('./fixtures/', import.meta.url);
@@ -49,6 +49,38 @@ tulis(normNomor('188/12/Ds.Crp/XI/2026') !== normNomor('188/13/Ds.Crp/XI/2026'),
 try { tulis(typeof require('../rules.js').cekSK === 'function', 'rules.js bisa di-require() di Node'); }
 catch (e) { tulis(false, 'rules.js bisa di-require() di Node', e.message); }
 
+// Deteksi otomatis jenis SK, wilayah, dan nama Posyandu dari isi SK
+console.log('\nDeteksi otomatis');
+{
+  const b = fs.readFileSync(new URL('01-pengurus-benar.txt', dir), 'utf8');
+  const ganti = (desa, kec, kel) => {
+    let t = b.replace(/CARENANG/g, desa.toUpperCase()).replace(/Carenang/g, desa).replace(/CISOKA/g, kec.toUpperCase());
+    if (kel) t = t.replace(/KEPALA DESA/g, 'LURAH').replace(/Kepala Desa/g, 'Lurah').replace(/\bDESA\b/g, 'KELURAHAN').replace(/\bDesa\b/g, 'Kelurahan').replace(/APBDesa [A-Za-z ]+\./, 'APBD Kabupaten Tangerang.');
+    return t;
+  };
+  const kasus = [
+    ['SK Kepengurusan Carenang', b, { jenis: 'pengurus', kec: 'Cisoka', desa: 'Carenang', kel: false, posyandu: 'Mawar 1' }],
+    ['SK TP Carenang', fs.readFileSync(new URL('12-tp-benar.txt', dir), 'utf8'), { jenis: 'tp', kec: 'Cisoka', desa: 'Carenang', posyandu: null }],
+    ['Desa Sukamulya (Kec. Sukamulya), bukan Kel. Sukamulya (Cikupa)', ganti('Sukamulya', 'Sukamulya', false), { kec: 'Sukamulya', desa: 'Sukamulya', kel: false }],
+    ['Kel. Sukamulya (Kec. Cikupa)', ganti('Sukamulya', 'Cikupa', true), { kec: 'Cikupa', desa: 'Sukamulya', kel: true }],
+    ['Desa Caringin di Kec. Legok (ada juga di Cisoka)', ganti('Caringin', 'Legok', false), { kec: 'Legok', desa: 'Caringin' }],
+    ['Desa Sentul Jaya, bukan Sentul', ganti('Sentul Jaya', 'Balaraja', false), { kec: 'Balaraja', desa: 'Sentul Jaya' }],
+    ['Desa Sentul, bukan Sentul Jaya', ganti('Sentul', 'Balaraja', false), { kec: 'Balaraja', desa: 'Sentul' }],
+    ['Kenanga 2', fs.readFileSync(new URL('07-kenanga-2.txt', dir), 'utf8'), { posyandu: 'Kenanga 2' }],
+  ];
+  for (const [label, teks, harap] of kasus) {
+    const d = deteksi(teks, wilayah);
+    const beda = Object.entries(harap).filter(([k, v]) => d[k] !== v);
+    tulis(!beda.length, label, 'dapat ' + JSON.stringify(d));
+  }
+  // hasil deteksi langsung dipakai cekSK: SK benar tetap tanpa error
+  for (const t of [ganti('Sukamulya', 'Cikupa', true), ganti('Caringin', 'Legok', false)]) {
+    const d = deteksi(t, wilayah);
+    const R = cekSK(t, { ...d, wilayah });
+    tulis(!R.some(r => r.lvl === 'err'), 'cekSK dengan hasil deteksi ' + d.desa + ' tanpa error', R.filter(r => r.lvl === 'err').map(r => r.judul).join(' | '));
+  }
+}
+
 for (const c of cases) {
   let text;
   if (c.docx) {
@@ -56,6 +88,7 @@ for (const c of cases) {
     text = (await mammoth.extractRawText({ path: new URL(c.file, dir).pathname })).value;
   } else text = fs.readFileSync(new URL(c.file, dir), 'utf8');
   const R = cekSK(text, c.opt);
+  if (c.docx) { const d = deteksi(text, wilayah); tulis(d.jenis === 'pengurus' && d.desa === 'Carenang' && d.posyandu === 'Mawar 1', 'deteksi otomatis dari Word', JSON.stringify(d)); }
   const by = l => R.filter(r => r.lvl === l);
   const fmt = rs => rs.map(r => `[${r.lvl}] ${r.judul}`).join(' | ') || '-';
   console.log(`\n#${c.no} ${c.file}`);
